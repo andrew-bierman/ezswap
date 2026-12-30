@@ -15,6 +15,7 @@ import type {
   CcswapWindow,
   QuotaDisplay,
 } from '../types'
+import { agentsBand, openAgents, registerAgents, startAgents } from './agents'
 
 type $ = EngineInterface
 
@@ -24,12 +25,13 @@ const NOT_FOUND = 'ccswap not found on PATH. Install: uv tool install ccswap'
 const KEYCHAIN_NOTE =
   "Claude Code may take ~30s to pick up the new login (macOS Keychain cache); restart if it doesn't."
 const USAGE = [
-  'Usage: /ccswap [best | next | <number|email> | pane | refresh]',
+  'Usage: /ccswap [best | next | <number|email> | pane | agents | refresh]',
   '  (no args)   list accounts',
   '  best        switch to the account with the most headroom',
   '  next        rotate to the next account that is not at its limit',
   '  <n|email>   switch to that account',
   '  pane        open the accounts pane',
+  '  agents      open the pane for agy, Pi, opencode and MiniMax quota',
   '  refresh     re-read usage now',
 ].join('\n')
 
@@ -544,13 +546,14 @@ function severity(pct: number, threshold: number): 'ok' | 'warn' | 'crit' {
 }
 
 export const register: Register = on => {
+  registerAgents(on)
   on('session.start', async ($, e, next) => {
     // $.state outlives a reload, switchInFlight does not: clear a flag a reload left set.
     await update($, switching, () => false).catch(() => undefined)
     await $.command.register({
       name: 'ccswap',
-      description: 'ccswap accounts: list, switch (best, next, a slot or email), pane, refresh',
-      argumentHint: '[best|next|<n|email>|pane|refresh]',
+      description: 'ccswap accounts: list, switch (best, next, a slot or email), pane, agents, refresh',
+      argumentHint: '[best|next|<n|email>|pane|agents|refresh]',
       immediate: true,
     })
     void (async () => {
@@ -559,6 +562,7 @@ export const register: Register = on => {
       await poll($)
     })().catch(() => undefined)
     $.clock.every(POLL_MS, () => pollQuietly($))
+    startAgents($)
 
     return next(e)
   })
@@ -568,6 +572,10 @@ export const register: Register = on => {
     if (arg === '' || arg === 'refresh') {
       const snap = await poll($)
       return { text: arg === '' ? listText(snap) : snap.error ?? `Refreshed: ${snap.accounts.length} accounts, active #${snap.active ?? '?'}.` }
+    }
+    if (arg === 'agents') {
+      await openAgents($)
+      return { text: 'agents pane opened.' }
     }
     if (arg === 'pane') {
       void loadTab($, await read($, tab)).catch(() => undefined)
@@ -764,7 +772,9 @@ export const register: Register = on => {
     )
   })
 
-  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, beneath) => {
+    // The agents warning row draws above the engine's band, under ccswap's own.
+    const next = async (event: typeof e) => agentsBand($, $.ui.resolve(event), event.props.hasSurvey, await beneath(event))
     if (e.props.hasSurvey) return next(e)
     const snap = await read($, snapshot)
     const active = snap?.accounts.find(a => a.active)
