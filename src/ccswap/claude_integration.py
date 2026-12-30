@@ -44,7 +44,7 @@ _logger = logging.getLogger("ccswap")
 STATUSLINE_COMMAND = "ccswap statusline"
 PLUGIN_ID = "ccswap@ccswap"
 MARKETPLACE_NAME = "ccswap"
-MARKETPLACE_SOURCE = "errhythm/ccswap"
+MARKETPLACE_SOURCE = "andrew-bierman/ezswap@ezswap"
 RELOAD_HINT = "Run /reload-plugins in open Claude Code sessions to apply it."
 
 _SECTION = "claude"
