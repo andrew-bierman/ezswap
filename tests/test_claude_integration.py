@@ -169,7 +169,7 @@ class TestMod:
         argvs = [c.args[0] for c in run.call_args_list]
         assert argvs == [
             ["/bin/claude", "plugin", "list", "--json"],
-            ["/bin/claude", "plugin", "marketplace", "add", "errhythm/ccswap"],
+            ["/bin/claude", "plugin", "marketplace", "add", "andrew-bierman/ezswap@ezswap"],
             ["/bin/claude", "plugin", "install", "ccswap@ccswap", "--scope", "user"],
         ]
         assert all(c.kwargs["timeout"] for c in run.call_args_list)
