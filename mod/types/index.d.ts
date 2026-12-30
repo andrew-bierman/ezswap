@@ -63,6 +63,21 @@ export type CcswapSettingsView = {
   error: string | null
 }
 
+export type CcswapAgentWindow = { label: string; pct: number; resetsAt: string | null; warn: string | null }
+
+export type CcswapAgentAccount = {
+  name: string
+  stale: boolean
+  windows: CcswapAgentWindow[]
+  localUsage: { label: string; requests: number; tokens: number }[]
+  note: string | null
+}
+
+export type CcswapAgents = {
+  providers: { id: string; label: string; error: string | null; accounts: CcswapAgentAccount[] }[]
+  error: string | null
+}
+
 declare module 'claude-code' {
   interface PluginState {
     ccswap: {
@@ -73,6 +88,9 @@ declare module 'claude-code' {
       codex: CcswapCodexView | null
       history: CcswapHistoryView | null
       settings: CcswapSettingsView | null
+      agents: CcswapAgents | null
+      agentsToasted: string[]
+      agentsHidden: string[]
     }
   }
 }
