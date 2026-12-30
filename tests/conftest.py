@@ -1158,3 +1158,21 @@ def provider_factory(monkeypatch):
         return factory
 
     return use
+
+
+@pytest.fixture(autouse=True)
+def _no_native_agy_usage(request, monkeypatch):
+    """An empty agy roster must not spawn the developer's real ``agy usage``."""
+    if "native_agy_usage" not in request.keywords:
+        monkeypatch.setattr("ccswap.agy.AgyAccountSwitcher._native_row", lambda self: None)
+
+
+@pytest.fixture(autouse=True)
+def _no_local_agent_tools(monkeypatch):
+    """``pi`` and ``opencode`` look absent unless a test injects its own runner."""
+    from ccswap import local_agents
+
+    def absent(argv):
+        raise local_agents.NotInstalled(f"{argv[0]} is not installed")
+
+    monkeypatch.setattr(local_agents, "_run", absent)
