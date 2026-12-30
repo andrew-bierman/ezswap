@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import ClassVar
 
+from ccswap.settings import CONSUME_FIRST_STRATEGIES
 from ccswap import oauth
 from ccswap.autoswitch import (
     AllExhaustedEvent,
@@ -399,7 +400,7 @@ class CodexAutoSwitchEngine:
         active_reset = resets[current]
 
         if below_threshold:
-            if self.settings.strategy != "consume-first" or active_reset is None:
+            if self.settings.strategy not in CONSUME_FIRST_STRATEGIES or active_reset is None:
                 return self._below_threshold(usage[current], active_headroom, overrides, now)
             # Burn the soonest-expiring weekly quota first. Only a strictly sooner
             # reset moves, so consume-first cannot ping-pong between accounts.
@@ -450,7 +451,7 @@ class CodexAutoSwitchEngine:
                     continue
             qualifying.append((100.0 - candidate_pct, account.number))
         qualifying.sort(reverse=True)
-        if self.settings.strategy == "consume-first":
+        if self.settings.strategy in CONSUME_FIRST_STRATEGIES:
             qualifying.sort(
                 key=lambda item: resets[item[1]] or float("inf")
             )

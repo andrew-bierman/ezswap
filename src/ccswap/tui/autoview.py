@@ -55,8 +55,12 @@ from ccswap.tui.widgets import AccountsPanel, CswapFooter
 if TYPE_CHECKING:
     from ccswap.tui.app import CswapApp
 
-STRATEGIES = ("best", "consume-first")
-_STRATEGY_LABELS = {"best": mark("Best"), "consume-first": mark("Consume first")}
+STRATEGIES = ("best", "consume-first", "use-before-reset")
+_STRATEGY_LABELS = {
+    "best": mark("Best"),
+    "consume-first": mark("Consume first"),
+    "use-before-reset": mark("Use before reset"),
+}
 
 _EVENT_ROLES = {
     "switch": "accent",

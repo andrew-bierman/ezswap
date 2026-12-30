@@ -36,6 +36,7 @@ from pathlib import Path
 from ccswap.exceptions import ConfigError
 from ccswap.fsutil import atomic_write_text, publish_target
 from ccswap.locking import FileLock
+from ccswap.poll_policy import parse_reset_ts
 from ccswap.quota_display import QuotaDirection, QuotaDisplay, QuotaLabels, quota_display_override
 
 SETTINGS_SCHEMA_VERSION = 1
@@ -43,6 +44,13 @@ SETTINGS_FILENAME = "settings.json"
 LOCAL_SETTINGS_FILENAME = "settings.local.json"
 
 _logger = logging.getLogger("ccswap")
+
+
+# "use-before-reset" is consume-first plus the drain and overflow gates, so
+# everything that asks "is this consume-first?" asks for either.
+USE_BEFORE_RESET = "use-before-reset"
+CONSUME_FIRST_STRATEGIES = ("consume-first", USE_BEFORE_RESET)
+AUTOSWITCH_STRATEGIES = ("best", *CONSUME_FIRST_STRATEGIES)
 
 
 @dataclass(frozen=True)
@@ -70,7 +78,9 @@ class AutoSwitchSettings:
     interval_seconds: float = 60.0
     cooldown_seconds: float = 300.0
     hysteresis_pct: float = 10.0
-    strategy: str = "best"  # "best" (most headroom) or "consume-first" (soonest weekly reset)
+    # "best" (most headroom), "consume-first" (soonest weekly reset) or
+    # "use-before-reset" (consume-first, spending quota that is about to expire).
+    strategy: str = "best"
     include_api_key_accounts: bool = False
     unhealthy_ticks: int = 3
     # Comma-separated model display name(s) (e.g. "Fable" or "Fable,Opus"),
@@ -93,6 +103,12 @@ class AutoSwitchSettings:
     # Codex's Weekly gate on its own. None uses threshold_7d, which is tuned
     # for Claude's two windows; Antigravity keeps threshold_7d either way.
     codex_threshold: float | None = None
+    # The next two only apply to use-before-reset. An account whose weekly
+    # window resets within ``drain_hours`` has its 5h and weekly gates raised
+    # to ``drain_threshold``; so does every account once none is below its
+    # own. 0 hours leaves only the second rule.
+    drain_hours: float = 24.0
+    drain_threshold: float = 99.0
     # "Fable=40" or "Fable=40,Opus=70". Named models become gates even when
     # absent from ``model``; a model listed in ``model`` without an entry
     # here still uses ``threshold``.
@@ -471,8 +487,8 @@ SETTING_SPECS: dict[str, SettingSpec] = {
         ),
         SettingSpec(
             "autoswitch", "strategy", "strategy", "choice",
-            choices=("best", "consume-first"),
-            help="How auto-switch picks the target account",
+            choices=AUTOSWITCH_STRATEGIES,
+            help="How auto-switch picks the target; use-before-reset is consume-first that spends expiring quota",
         ),
         SettingSpec(
             "autoswitch", "includeApiKeyAccounts", "include_api_key_accounts", "bool",
@@ -502,6 +518,14 @@ SETTING_SPECS: dict[str, SettingSpec] = {
         SettingSpec(
             "autoswitch", "codexThreshold", "codex_threshold", "optional_float", 1.0, 99.9,
             help="Codex Weekly gate on its own; unset uses autoswitch.threshold7d",
+        ),
+        SettingSpec(
+            "autoswitch", "drainHours", "drain_hours", "float", 0.0, 168.0,
+            help="use-before-reset: a weekly reset within this many hours raises that account to drainThreshold",
+        ),
+        SettingSpec(
+            "autoswitch", "drainThreshold", "drain_threshold", "float", 1.0, 99.9,
+            help="use-before-reset: the raised gate, for expiring accounts or when none is below its own",
         ),
         SettingSpec(
             "autoswitch", "modelThresholds", "model_thresholds", "model_thresholds",
@@ -1039,17 +1063,80 @@ class GateThresholds:
 
     default: float
     overrides: dict[str, float]
+    # ``autoswitch.drainThreshold`` for weekly windows resetting in
+    # ``(now, drain_until]``; None when draining is off or no clock was given.
+    drain_gate: float | None = None
+    now: float = 0.0
+    drain_until: float = 0.0
 
     def for_label(self, label: str) -> float:
         return self.overrides.get(label.lower(), self.default)
 
+    @property
+    def per_account(self) -> bool:
+        """Whether decisions can differ from ``default`` for some account."""
+        return bool(self.overrides) or self.drain_gate is not None
 
-def gate_thresholds(settings: AutoSwitchSettings) -> GateThresholds:
+    def drains(self, reset_ts: float | None) -> bool:
+        return (
+            self.drain_gate is not None
+            and reset_ts is not None
+            and self.now < reset_ts <= self.drain_until
+        )
+
+    def raised_to(self, ceiling: float, labels: Sequence[str]) -> GateThresholds:
+        """Every gate in ``labels`` lifted to at least ``ceiling``, for all accounts."""
+        lifted = {
+            label.lower(): max(ceiling, self.for_label(label)) for label in labels
+        }
+        overrides = {**self.overrides, **lifted}
+        return GateThresholds(
+            self.default,
+            {key: pct for key, pct in overrides.items() if pct != self.default},
+        )
+
+    def for_usage(self, usage: object) -> GateThresholds:
+        """These gates as they apply to one account's reading. A weekly
+        window about to reset is raised to ``drain_gate``; the account-wide one
+        takes the 5h gate with it."""
+        if self.drain_gate is None or not isinstance(usage, dict):
+            return self
+        scoped = usage.get("scoped")
+        windows = [("7d", usage.get("seven_day"))]
+        windows += [
+            (w.get("name"), w) for w in scoped or () if isinstance(w, dict)
+        ]
+        labels = [
+            label
+            for label, window in windows
+            if isinstance(label, str)
+            and isinstance(window, dict)
+            and self.drains(parse_reset_ts(window.get("resets_at")))
+        ]
+        if "7d" in labels:
+            labels.append("5h")
+        raised = {
+            label.lower(): self.drain_gate
+            for label in labels
+            if self.drain_gate > self.for_label(label)
+        }
+        if not raised:
+            return self
+        return GateThresholds(self.default, {**self.overrides, **raised})
+
+
+def gate_thresholds(
+    settings: AutoSwitchSettings, now: float | None = None
+) -> GateThresholds:
     """Effective per-gate thresholds for one settings snapshot.
 
     Each window takes the first one set: 5h ``threshold_5h``; 7d
     ``threshold_7d``, ``weekly_threshold``; a model window
     ``model_thresholds[M]``, ``weekly_threshold``; then ``threshold``.
+
+    With ``now`` and the use-before-reset strategy, the result also raises
+    accounts whose weekly window resets within ``drain_hours`` (see
+    ``GateThresholds.for_usage``).
     """
     default = float(settings.threshold)
     weekly = settings.weekly_threshold
@@ -1065,7 +1152,14 @@ def gate_thresholds(settings: AutoSwitchSettings) -> GateThresholds:
     for name, pct in parse_model_thresholds(settings.model_thresholds):
         overrides[name.lower()] = float(pct)
     overrides = {key: pct for key, pct in overrides.items() if pct != default}
-    return GateThresholds(default, overrides)
+    if now is None or settings.strategy != USE_BEFORE_RESET:
+        return GateThresholds(default, overrides)
+    return GateThresholds(
+        default, overrides,
+        drain_gate=float(settings.drain_threshold),
+        now=now,
+        drain_until=now + settings.drain_hours * 3600.0,
+    )
 
 
 def _clamped(settings: AutoSwitchSettings) -> AutoSwitchSettings:

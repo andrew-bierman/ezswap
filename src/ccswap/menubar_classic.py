@@ -24,7 +24,7 @@ _TITLE_PCT_LABELS = {
 }
 _INTERVAL_LABELS = {30: "30 seconds", 60: "60 seconds", 300: "5 minutes"}
 _STRATEGY_LABELS = {"best": "Switch to best", "next-available": "Next available"}
-_AUTO_STRATEGIES = (("best", "Best"), ("consume-first", "Consume first (soonest weekly reset)"))
+_AUTO_STRATEGIES = (("best", "Best"), ("consume-first", "Consume first (soonest weekly reset)"), ("use-before-reset", "Use before reset"))
 _INTEGRATIONS = (("statusline", "Claude Code statusline"), ("mod", "Claude Code mod"))
 
 

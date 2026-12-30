@@ -18,6 +18,7 @@ from rich.text import Text
 from textual.containers import Vertical
 from textual.widgets import Static
 
+from ccswap.settings import CONSUME_FIRST_STRATEGIES
 from ccswap.logging_config import RecentSwitch, recent_switches
 from ccswap.models import AccountsSnapshot
 from ccswap.tui import overview
@@ -57,7 +58,7 @@ def rank_target(
         usage = {a.number: a.usage.decision_value() for a in snap.accounts}
         select = (
             switcher._select_consume_first_switchable
-            if strategy == "consume-first"
+            if strategy in CONSUME_FIRST_STRATEGIES
             else switcher._select_best_switchable
         )
         return switcher._select_with_standby(select, active.number, models, usage)[0]
@@ -66,7 +67,7 @@ def rank_target(
         a for a in sorted(snap.accounts, key=lambda a: int(a.number))
         if a.number != active.number and a.switchable and not a.disabled and a.kind == "oauth"
     ]
-    select = switcher._select_consume_first if strategy == "consume-first" else switcher._select_best
+    select = switcher._select_consume_first if strategy in CONSUME_FIRST_STRATEGIES else switcher._select_best
     return switcher._select_regular_first(select, active, others)[0]
 
 

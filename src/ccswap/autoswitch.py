@@ -74,6 +74,8 @@ from ccswap.settings import (
     atomic_write_json,
     effective_model_names,
     gate_thresholds,
+    CONSUME_FIRST_STRATEGIES,
+    USE_BEFORE_RESET,
     load_usage_settings,
     log_unrecognized_keys,
     parse_window_selection,
@@ -912,6 +914,8 @@ def _binding_window(
     # closest to (or furthest past) its own wall, not the raw highest pct.
     # With no overrides every gate shares one threshold, so that window is
     # still the max-pct one and this branch is the historical selector.
+    if gates is not None:
+        gates = gates.for_usage(usage)
     if gates is not None and gates.overrides:
         return min(
             windows,
@@ -1984,7 +1988,7 @@ class AutoSwitchEngine:
         # replace self.settings mid-tick; this tick keeps deciding on the
         # snapshot. A gate added for a new model (Fable=40 with no
         # autoswitch.model) brings its window in here, never partway through.
-        self._decision_gates = gate_thresholds(settings)
+        self._decision_gates = self._gates_now(settings)
         self._decision_caps = settings.weekly_caps
         models = effective_model_names(settings)
         if models != self._models:
@@ -2048,12 +2052,18 @@ class AutoSwitchEngine:
             if usage.get(current) is None:
                 self._unhealthy_ticks = 0
             self._unknown_departure = None
+        overflowing = self._enter_overflow(current, quarantined, usage, headroom)
         policy = self._policy_headroom_map(usage, headroom)
+        # The gate the active account is really held to, when draining raised it.
+        shown_gate = settings.threshold
+        active_usage = usage.get(current)
+        if overflowing or self._decision_gates.for_usage(active_usage) is not self._decision_gates:
+            shown_gate = self._binding_gate(active_usage, headroom.get(current))[2]
         self._emit(
             PollEvent(
                 active=active_ref,
                 headroom=headroom,
-                threshold=settings.threshold,
+                threshold=shown_gate,
                 fetch_errors={
                     num: entry.last_error
                     for num, entry in entries.items()
@@ -2116,6 +2126,17 @@ class AutoSwitchEngine:
                 state = self._mutate_state(end_park)
 
         home_num = self._account_slot(settings.home_account, "autoswitch.homeAccount")
+        if overflowing:
+            # Every account is past its normal gate: going home would only
+            # move work between accounts that are equally "full".
+            home_num = None
+        if (
+            home_num is not None
+            and self._drain_elsewhere(home_num, quarantined, usage, headroom)
+        ):
+            # Quota about to expire outranks the home preference: neither hold
+            # on home nor return to it until that account is drained.
+            home_num = None
         if (
             home_num is not None and home_num != current and home_num not in quarantined
             # Returning home is a voluntary move; a standby home waits until no regular account has room.
@@ -2130,7 +2151,7 @@ class AutoSwitchEngine:
         active_headroom = headroom.get(current)
         active_policy = policy.get(current)
         active_entry = entries.get(current)
-        if self._decision_gates.overrides:
+        if self._decision_gates.per_account:
             at_line = (
                 active_policy is not None
                 and (100.0 - active_policy) >= settings.threshold
@@ -2171,7 +2192,7 @@ class AutoSwitchEngine:
             self._unhealthy_ticks = 0
             self._idle_hold_since = None
             # Same test the engine applies to an active account, per candidate.
-            overrides = bool(self._decision_gates.overrides)
+            overrides = self._decision_gates.per_account
             recovered = [
                 num
                 for num in self.switcher.switchable_account_numbers()
@@ -2202,7 +2223,7 @@ class AutoSwitchEngine:
             # No per-gate overrides: the historical `max(pct) >= threshold`
             # test, on absolute headroom. With overrides, policy headroom
             # crosses the same line when ANY gate reaches its own threshold.
-            if self._decision_gates.overrides:
+            if self._decision_gates.per_account:
                 utilization_over = (
                     active_policy is not None
                     and (100.0 - active_policy) >= settings.threshold
@@ -2212,7 +2233,7 @@ class AutoSwitchEngine:
             if not utilization_over:
                 # Home below its gates: consume-first must not nudge off it,
                 # or it would flap with the return-home rule.
-                if settings.strategy != "consume-first" or current == home_num:
+                if settings.strategy not in CONSUME_FIRST_STRATEGIES or current == home_num:
                     self._emit(self._below_threshold_event(usage.get(current), active_headroom))
                     return TickOutcome.NO_ACTION
                 # consume-first: below the threshold we still proactively move to
@@ -2356,7 +2377,7 @@ class AutoSwitchEngine:
             )
             return TickOutcome.BLOCKED
 
-        consume_first = settings.strategy == "consume-first"
+        consume_first = settings.strategy in CONSUME_FIRST_STRATEGIES
 
         def _rank_tier(**kw):
             """Rank with the no-return bar, and WITHOUT it if that empties AND
@@ -2846,6 +2867,62 @@ class AutoSwitchEngine:
                 key, value, key,
             )
         return None
+
+    def _enter_overflow(
+        self,
+        current: str,
+        quarantined: set[str],
+        usage: dict,
+        headroom: dict,
+    ) -> bool:
+        """When no measured account is below its gates, raise every gate to
+        ``drainThreshold`` for the rest of this tick (use-before-reset only)."""
+        ceiling = self._decision_gates.drain_gate
+        if ceiling is None or headroom.get(current) is None:
+            return False
+        for num in {current, *self.switcher.switchable_account_numbers()}:
+            if num in quarantined or self.switcher.account_kind_for(num) == "api_key":
+                continue
+            if self._clears_gates(usage.get(num), headroom.get(num)):
+                return False
+        labels = ("5h", "7d", *self._models)
+        for value in usage.values():
+            scoped = value.get("scoped") if isinstance(value, dict) else None
+            labels += tuple(w["name"] for w in scoped or () if w.get("name"))
+        self._decision_gates = self._decision_gates.raised_to(ceiling, labels)
+        return True
+
+    def _drain_elsewhere(
+        self,
+        home: str,
+        quarantined: set[str],
+        usage: dict,
+        headroom: dict,
+    ) -> bool:
+        """Whether an account other than home has weekly quota to drain: it
+        resets within ``drainHours``, sooner than home's, and is below its
+        gates."""
+        gates = self._active_gates()
+        if gates.drain_gate is None:
+            return False
+        home_reset = _seven_day_reset_ts(usage.get(home), gates.now)
+        standby = {num for num, _ in self.switcher.standby_accounts()}
+        for num in self.switcher.switchable_account_numbers():
+            if (
+                num == home
+                or num in quarantined
+                or num in standby
+                or self.switcher.account_kind_for(num) == "api_key"
+            ):
+                continue
+            reset = _seven_day_reset_ts(usage.get(num), gates.now)
+            if (
+                gates.drains(reset)
+                and (home_reset is None or _reset_hour(reset) < _reset_hour(home_reset))
+                and self._clears_gates(usage.get(num), headroom.get(num))
+            ):
+                return True
+        return False
 
     def _home_blocked(self, status: str | None) -> None:
         """Say why a due return did not happen, once per change of reason."""
@@ -3393,7 +3470,7 @@ class AutoSwitchEngine:
         Ordered as the strategy orders a forced move: soonest weekly reset
         under ``consume-first``, else most room before the next gate.
         """
-        by_reset = settings.strategy == "consume-first"
+        by_reset = settings.strategy in CONSUME_FIRST_STRATEGIES
         ranked: list[tuple[tuple, str]] = []
         for num in oauth_candidates:
             h = headroom.get(num)
@@ -4143,6 +4220,12 @@ class AutoSwitchEngine:
             weekly_caps=self.settings.weekly_caps,
         )
 
+    def _gates_now(self, settings: AutoSwitchSettings) -> GateThresholds:
+        """``gate_thresholds`` as of this moment. Only use-before-reset depends
+        on the time, so only it reads the clock."""
+        timed = settings.strategy == USE_BEFORE_RESET
+        return gate_thresholds(settings, now=self.clock() if timed else None)
+
     def _active_gates(self) -> GateThresholds:
         """Gates for the tick in progress, else the live settings.
 
@@ -4155,7 +4238,7 @@ class AutoSwitchEngine:
             return gates
         settings = getattr(self, "settings", None)
         if isinstance(settings, AutoSwitchSettings):
-            return gate_thresholds(settings)
+            return self._gates_now(settings)
         # Direct unit calls build a bare stand-in with only ``_models``.
         return gate_thresholds(AutoSwitchSettings())
 
@@ -4176,6 +4259,7 @@ class AutoSwitchEngine:
         """
         gates = self._active_gates() if gates is None else gates
         raw = usage if isinstance(usage, dict) else None
+        gates = gates.for_usage(raw)
         if not gates.overrides:
             return oauth.account_headroom(raw, self._models, self._windows)
         windows = oauth.relevant_windows(raw, self._models, self._windows)
@@ -4195,7 +4279,7 @@ class AutoSwitchEngine:
     ) -> dict[str, float | None]:
         """Per-account decision headroom. The absolute map when every gate
         shares ``threshold`` (same object, so ranking cannot drift)."""
-        if not self._active_gates().overrides:
+        if not self._active_gates().per_account:
             return headroom
         return {
             num: self._policy_headroom_value(value if isinstance(value, dict) else None)
@@ -4208,7 +4292,7 @@ class AutoSwitchEngine:
         """``(window, used, gate)`` of the gate nearest to (or past) its
         line: ``("", used, threshold)`` when gates share one threshold,
         otherwise the tightest window, ``("Fable", 35.0, 40.0)``."""
-        gates = self._active_gates()
+        gates = self._active_gates().for_usage(usage_value)
         used = None if absolute_headroom is None else 100.0 - absolute_headroom
         if not gates.overrides:
             return "", used, gates.default
@@ -4275,7 +4359,7 @@ class AutoSwitchEngine:
         """
         if absolute_headroom is None:
             return False
-        gates = self._active_gates()
+        gates = self._active_gates().for_usage(usage_value)
         limit = gates.default if threshold is None else threshold
         if not gates.overrides:
             return absolute_headroom > 100.0 - limit

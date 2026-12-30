@@ -18,6 +18,7 @@ from datetime import datetime
 from collections.abc import Callable
 from pathlib import Path
 
+from ccswap.settings import CONSUME_FIRST_STRATEGIES
 from ccswap import exit_guard, macos_keychain, paths, spawn, usage_history
 from ccswap.settings import load_ui_settings
 from ccswap.exceptions import ClaudeSwitchError, LockError
@@ -1223,7 +1224,7 @@ class AgyAccountSwitcher:
         from ccswap.agy_autoswitch import MAX_USAGE_AGE_S, gemini_windows
         from ccswap.poll_policy import parse_reset_ts
 
-        consume_first = strategy == "consume-first"
+        consume_first = strategy in CONSUME_FIRST_STRATEGIES
 
         data, caches = self.read_cached_accounts()
         # A poll journals refresh-persistence under the account lock before

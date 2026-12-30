@@ -454,7 +454,7 @@
     if (caps.autoSwitch && prov.autoSwitch) {
       const on = autoOn(prov);
       idc.append(h("div", { class: "set idauto" }, h("div", { class: "tx" }, h("span", { text: "Auto-switch" }),
-        h("small", { text: on ? `${data.settings.strategy === "consume-first" ? "Soonest weekly reset first, or at" : "Switches at"} ${thresholdLabel(thresholdPct(data.settings.threshold, remaining()))}` : "Off" })),
+        h("small", { text: on ? `${data.settings.strategy !== "best" ? "Soonest weekly reset first, or at" : "Switches at"} ${thresholdLabel(thresholdPct(data.settings.threshold, remaining()))}` : "Off" })),
         sw(on, () => post({ action: "toggleAuto", provider: prov.id, enabled: !on }), "Auto-switch")));
     }
     wrap.append(idc);
@@ -601,10 +601,12 @@
     wrap.append(group("Auto-switch",
       ...capable.map((p) => setRow(p.label, null, sw(p.autoSwitch.enabled,
         () => post({ action: "toggleAuto", provider: p.id, enabled: !p.autoSwitch.enabled })), false, { logo: p.id })),
-      setRow("Strategy", s.strategy === "consume-first"
+      setRow("Strategy", s.strategy === "use-before-reset"
+        ? "Consume first, and spends quota that is about to reset past the switch point."
+        : s.strategy === "consume-first"
         ? "Uses the account whose weekly limit resets soonest, even below the switch point."
         : "Stays put until the switch point, then moves to the account with the most room.",
-        seg([["best", "Best"], ["consume-first", "Consume first"]], s.strategy || "best",
+        seg([["best", "Best"], ["consume-first", "Consume first"], ["use-before-reset", "Use before reset"]], s.strategy || "best",
           (v) => post({ action: "setStrategy", value: v }), true), true, "layers"),
       (() => {
         const left = remaining();

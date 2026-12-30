@@ -2694,8 +2694,11 @@ class TestAutoScreen:
             assert "strategy → consume-first (saved)" in log
             await pilot.press("s")
             await pilot.pause()
+            assert load_settings(tmp_path).strategy == "use-before-reset"
+            await pilot.press("s")
+            await pilot.pause()
             assert load_settings(tmp_path).strategy == "best"
-            assert engine.wakes == 2
+            assert engine.wakes == 3
 
     async def test_codex_threshold_arrows_do_not_raise(self, tmp_path, monkeypatch):
         """Regression: the real Codex engine lacked wake/apply_* (t then ←/→)."""
@@ -3458,7 +3461,7 @@ class TestSettingsScreen:
             ("setting:threshold7d", "autoswitch.threshold7d", "40.0", "right"),
             ("setting:fable", "autoswitch.modelThresholds", "Fable=40", "enter"),
             ("setting:strategy", "autoswitch.strategy", "consume-first", "enter"),
-            ("setting:strategy", "autoswitch.strategy", "consume-first", "left"),
+            ("setting:strategy", "autoswitch.strategy", "use-before-reset", "left"),
         ],
     )
     async def test_row_writes_what_config_set_writes(
