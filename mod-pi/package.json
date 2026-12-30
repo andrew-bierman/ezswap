@@ -1,0 +1,9 @@
+{
+  "name": "ccswap-pi",
+  "version": "1.16.0",
+  "description": "ccswap inside Pi: /ccswap quota view, footer status and drain warnings",
+  "keywords": ["pi-package"],
+  "license": "MIT",
+  "type": "module",
+  "pi": { "extensions": ["./index.ts"] }
+}
