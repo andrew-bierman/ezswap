@@ -34,6 +34,8 @@ def _provider_class(spec):
         "opencode-ultra": "opencode_ultra",
         "minimax": "minimax",
         "grok": "grok",
+        "pi": "local_agents",
+        "opencode": "local_agents",
     }[spec.id]
     cls_name = {
         "claude": "ClaudeAccountSwitcher",
@@ -42,13 +44,15 @@ def _provider_class(spec):
         "opencode-ultra": "OpenCodeUltraAccountSwitcher",
         "minimax": "MiniMaxAccountSwitcher",
         "grok": "GrokAccountSwitcher",
+        "pi": "PiUsage",
+        "opencode": "OpenCodeUsage",
     }[spec.id]
     mod = __import__(f"ccswap.{module}", fromlist=[cls_name])
     return getattr(mod, cls_name)
 
 
 def test_ids_unique_and_ordered():
-    assert list(providers.PROVIDERS) == ["claude", "codex", "agy", "opencode-ultra", "minimax", "grok"]
+    assert list(providers.PROVIDERS) == ["claude", "codex", "agy", "opencode-ultra", "minimax", "grok", "pi", "opencode"]
     assert all(k == s.id for k, s in providers.PROVIDERS.items())
     assert providers.get("codex").label == "Codex"
     assert providers.get("opencode-ultra").label == "OpenCode"
@@ -105,7 +109,7 @@ def test_protocol_methods_accept_the_documented_arguments():
 def test_import_is_lazy():
     code = (
         "import sys, ccswap.providers\n"
-        "bad = [m for m in ('ccswap.switcher', 'ccswap.codex', 'ccswap.agy', 'ccswap.opencode_ultra', 'ccswap.minimax', 'ccswap.grok')"
+        "bad = [m for m in ('ccswap.switcher', 'ccswap.codex', 'ccswap.agy', 'ccswap.opencode_ultra', 'ccswap.minimax', 'ccswap.grok', 'ccswap.local_agents')"
         " if m in sys.modules]\n"
         "assert not bad, bad"
     )

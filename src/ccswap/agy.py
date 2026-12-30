@@ -586,6 +586,11 @@ class AgyAccountSwitcher:
         except _NativeUnavailable as exc:
             snapshot, error = self._cached_snapshot(), str(exc)
         accounts = list(snapshot.accounts)
+        if not accounts and not error:
+            native = self._native_row()
+            if native is not None:
+                return {"schemaVersion": SCHEMA_VERSION, "provider": "agy",
+                        "activeAccountNumber": None, "accounts": [native]}
         if sort:
             now = time.time()
             accounts.sort(key=lambda account: reset_sort_key(
@@ -605,6 +610,30 @@ class AgyAccountSwitcher:
                               "error": account.usage.last_error}
                              for account in accounts],
                 **({"error": error} if error else {})}
+
+    def _native_row(self) -> dict | None:
+        """Quota of agy's own login when no account is saved.
+
+        Runs ``agy usage`` as the user would, so no credential is read, copied or
+        saved. Row 0 is not a managed slot: it cannot be switched to or removed.
+        """
+        try:
+            result = spawn.run([resolve_cli(), "usage", "--json"], capture_output=True, text=True,
+                               stdin=subprocess.DEVNULL, timeout=_USAGE_TIMEOUT)
+        except (AgyError, OSError, subprocess.SubprocessError):
+            return None  # no agy here: the section stays an empty list
+        usage, error = None, None
+        try:
+            if result.returncode != 0:
+                raise AgyError("agy usage failed; sign in with agy, then retry")
+            usage = parse_usage(json.loads(result.stdout))
+        except (AgyError, ValueError) as exc:
+            error = str(exc) if isinstance(exc, AgyError) else "agy usage returned no JSON"
+        return {"number": 0, "email": "current agy login", "active": True, "standby": False,
+                "managed": False,
+                **usage_row_fields(usage, usage_fetched_at=time.time() if usage else None,
+                                   usage_age_s=0.0 if usage else None, last_error=error),
+                "error": error}
 
     def _cached_snapshot(self) -> AccountsSnapshot:
         """Saved accounts with their cached usage: no native read, no fetch, no write."""

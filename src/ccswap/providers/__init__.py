@@ -106,6 +106,18 @@ def _grok(debug: bool = False) -> UsageProvider:
     return GrokAccountSwitcher(debug=debug)
 
 
+def _pi(debug: bool = False) -> UsageProvider:
+    from ccswap.local_agents import PiUsage
+
+    return PiUsage(debug=debug)
+
+
+def _opencode(debug: bool = False) -> UsageProvider:
+    from ccswap.local_agents import OpenCodeUsage
+
+    return OpenCodeUsage(debug=debug)
+
+
 def _codex_cli(argv: list[str]) -> None:
     from ccswap.cli import _codex_command
 
@@ -175,6 +187,18 @@ PROVIDERS: dict[str, ProviderSpec] = {
         "Grok",
         Capabilities(switch=False),
         _grok,
+    ),
+    "pi": ProviderSpec(
+        "pi",
+        "Pi",
+        Capabilities(switch=False),
+        _pi,
+    ),
+    "opencode": ProviderSpec(
+        "opencode",
+        "OpenCode local",
+        Capabilities(switch=False),
+        _opencode,
     ),
 }
 
