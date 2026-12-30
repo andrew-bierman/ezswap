@@ -9,6 +9,10 @@ A Claude Code mod that shows your [ccswap](https://github.com/errhythm/ccswap) a
 - The pane opens with keyboard focus and has four tabs: `c` Claude (5h and 7d bars, the slot's digit switches to it), `x` Codex (the slot's digit switches; ccswap restarts Codex's background server when no Codex session is running, otherwise quit open sessions first), `h` History (recent switches from ccswap's log) and `s` Settings (`t` threshold, `5` 5h gate, `7` weekly gate, `f` Fable gate, `g` strategy, `w` binding windows, `l` statusline). `r` refreshes the open tab, Esc closes the pane.
 - A band above the prompt appears once any watched gate reaches its own threshold (5h, weekly, or a named model such as Fable; unset gates inherit `autoswitch.threshold`, default 90%). It names the account with the most room before a gate, and its button switches there. Typing that digit into an empty prompt presses it.
 
+## Other agents
+
+`/ccswap agents` opens a pane for agy, Pi, opencode, MiniMax and the other providers: quota and reset times where a provider reports them, and `unavailable` where it does not (Pi and opencode, which show the tokens sent from this machine instead). A toast and a row above the prompt appear when a window is at 80% or more, or is 25 points ahead of an even spend. It reads `ccswap agents --json`; the same view draws in [Pi](../mod-pi), [opencode](../mod-opencode) and, as a status line, [agy](../mod-agy).
+
 ## Install
 
 ```
