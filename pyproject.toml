@@ -72,6 +72,7 @@ Upstream = "https://github.com/realiti4/claude-swap"
 
 [project.scripts]
 ccswap = "ccswap.__main__:main"
+ezswap = "ccswap.__main__:main"
 
 [build-system]
 requires = ["hatchling"]
