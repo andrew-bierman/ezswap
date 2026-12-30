@@ -94,6 +94,18 @@ def _opencode_ultra(debug: bool = False) -> UsageProvider:
     return OpenCodeUltraAccountSwitcher(debug=debug)
 
 
+def _minimax(debug: bool = False) -> UsageProvider:
+    from ccswap.minimax import MiniMaxAccountSwitcher
+
+    return MiniMaxAccountSwitcher(debug=debug)
+
+
+def _grok(debug: bool = False) -> UsageProvider:
+    from ccswap.grok import GrokAccountSwitcher
+
+    return GrokAccountSwitcher(debug=debug)
+
+
 def _codex_cli(argv: list[str]) -> None:
     from ccswap.cli import _codex_command
 
@@ -151,6 +163,18 @@ PROVIDERS: dict[str, ProviderSpec] = {
         Capabilities(switch=False, disable=True, standby=True, session_mode=True, interactive_add=True),
         _opencode_ultra,
         _opencode_ultra_cli,
+    ),
+    "minimax": ProviderSpec(
+        "minimax",
+        "MiniMax",
+        Capabilities(switch=False),
+        _minimax,
+    ),
+    "grok": ProviderSpec(
+        "grok",
+        "Grok",
+        Capabilities(switch=False),
+        _grok,
     ),
 }
 
