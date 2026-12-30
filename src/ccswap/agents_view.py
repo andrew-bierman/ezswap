@@ -90,12 +90,18 @@ def collect(only: str | None = None, now: float | None = None) -> dict[str, Any]
              if pid != "claude" and only in (None, pid)]
     with ThreadPoolExecutor(max_workers=3) as pool:
         entries = list(pool.map(lambda spec: _provider(spec, now), specs))
+    # What needs attention first, then real quota: small panes show the top only.
+    entries.sort(key=lambda p: (
+        not any(w["warn"] for a in p["accounts"] for w in a["windows"]),
+        not any(a["windows"] for a in p["accounts"]),
+    ))
     return {
         "schemaVersion": SCHEMA_VERSION,
         "generatedAt": int(now),
         "providers": entries,
         "warnings": [
-            {"provider": p["id"], "account": a["name"], "window": w["label"], "message": w["warn"]}
+            {"provider": p["id"], "account": a["name"], "window": w["label"],
+             "resetsAt": w["resetsAt"], "message": w["warn"]}
             for p in entries for a in p["accounts"] for w in a["windows"] if w["warn"]
         ],
     }
@@ -158,7 +164,8 @@ def as_line(document: dict[str, Any]) -> str:
         for account in provider["accounts"]:
             warned = [w for w in account["windows"] if w["warn"]]
             shown = warned or sorted(account["windows"], key=lambda w: w["pct"])[-1:]
-            parts += [f"{'! ' if w['warn'] else ''}{provider['id']} {w['label']} {w['pct']:.0f}%"
+            parts += [f"{'! ' if w['warn'] else ''}{provider['id']} "
+                      f"{w['label'].replace(' models', '').replace(' Models', '')} {w['pct']:.0f}%"
                       for w in shown]
     return " | ".join(parts) or "quota unavailable"
 
