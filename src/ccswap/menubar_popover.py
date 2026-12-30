@@ -185,7 +185,7 @@ def dispatch(controller, body, confirm=None, account=None) -> dict | None:
                 return bad()
             reply["ok"] = bool(controller.set_threshold(pct))
         elif action == "setStrategy":
-            if value not in ("best", "consume-first"):
+            if value not in ("best", "consume-first", "use-before-reset"):
                 return bad()
             reply["ok"] = bool(controller.set_strategy(value))
         elif action in ("toggleName", "toggleScoped"):

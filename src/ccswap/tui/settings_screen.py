@@ -20,6 +20,7 @@ from textual.containers import Horizontal, Vertical
 from textual.screen import Screen
 from textual.widgets import ListView, Static
 
+from ccswap.settings import AUTOSWITCH_STRATEGIES, CONSUME_FIRST_STRATEGIES
 from ccswap.i18n import localize_bindings, mark
 from ccswap.settings import parse_model_thresholds
 from ccswap.quota_display import QuotaDirection, QuotaDisplay, QuotaLabels
@@ -846,7 +847,7 @@ class SettingsScreen(Screen):
             # app.open_settings refuses while an AutoScreen is open, so no
             # live engine needs the new value; the next AutoScreen re-reads
             # the file.
-            order = ("best", "consume-first")
+            order = AUTOSWITCH_STRATEGIES
             app.apply_strategy(order[(order.index(app._strategy_name) + delta) % len(order)])
         self._relabel()
 
@@ -870,7 +871,7 @@ class SettingsScreen(Screen):
                 ConfirmModal(
                     tr(
                         "Turn on auto-switch? ccswap will switch your active account by itself, now and at every login, until you turn it off here.\n\nWith consume-first it can switch well before the threshold."
-                        if self.app._strategy_name == "consume-first"
+                        if self.app._strategy_name in CONSUME_FIRST_STRATEGIES
                         else "Turn on auto-switch? ccswap will switch your active account by itself, now and at every login, until you turn it off here."
                     ),
                     title=tr("Auto-switch"),
