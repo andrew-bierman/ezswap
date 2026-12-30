@@ -3354,6 +3354,7 @@ def _main(argv: list[str]) -> None:
     except Exception:
         pass  # theme is cosmetic; never block the CLI on it
 
+    from ccswap import agents_view
     from ccswap import providers as registry
     from ccswap import telemetry
 
@@ -3383,6 +3384,7 @@ def _main(argv: list[str]) -> None:
         "burn": _burn_command,
         "config": _config_command,
         "history": _history_command,
+        "agents": lambda rest: agents_view.command(rest, _prog_name()),
         "map": _map_command,
         "unmap": _unmap_command,
         "unclaimed": _unclaimed_command,
@@ -3442,6 +3444,7 @@ Commands:
   %(prog)s swap <a> <b>               exchange two accounts' slot numbers
   %(prog)s move <a> <slot>            assign an account to a slot (swaps if taken)
   %(prog)s codex <command>            manage Codex CLI accounts
+  %(prog)s agents [--json|--line]     quota and warnings for the non-Claude agents
   %(prog)s agy <command>              manage Antigravity accounts
   %(prog)s auto                       auto-switch when nearing rate limits
   %(prog)s burn [status|sync|...]     rank expiring peers and sync T3 default model
