@@ -39,6 +39,9 @@ function fakeCcswap(on: On, state: () => { active: number; accounts: Acct[] }, c
       return { value: { exitCode: 0, stdout: listJson(s.active, s.accounts), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     }
     if (argv[1] === 'config') {
+      if (argv[3] === 'claude.band') {
+        return { value: { exitCode: 0, stdout: '{"key":"claude.band","value":true}', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+      }
       return { value: { exitCode: 0, stdout: '{"schemaVersion":1,"key":"autoswitch.threshold","value":90.0,"isSet":false}', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     }
     const stdout = JSON.stringify({

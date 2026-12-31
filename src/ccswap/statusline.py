@@ -30,7 +30,12 @@ from ccswap.fsutil import read_json_dict
 from ccswap.locking import FileLock
 from ccswap.masking import present_alias, present_email
 from ccswap.quota_display import QuotaDisplay
-from ccswap.settings import atomic_write_json, load_settings, load_ui_settings
+from ccswap.settings import (
+    atomic_write_json,
+    load_claude_settings,
+    load_settings,
+    load_ui_settings,
+)
 from ccswap.usage_store import LIVE_WINDOWS, STALE_OK_S, UsageEntry, UsageStore
 
 # Palette: tui/theme.py (hex constants copied; that module imports textual,
@@ -323,9 +328,53 @@ def _spend_line(live: object, cached: object, p: _Palette) -> str | None:
     return line
 
 
+# ``agents.json`` is written by ``ccswap agents``, which the mod runs every few
+# minutes; past this age nothing is refreshing it and the figures mislead.
+AGENTS_MAX_AGE_S = 1800.0
+
+
+def _agent_warnings(backup_root: Path) -> list[tuple[str, str, float]]:
+    """``(provider, window, pct)`` for each warned window in the cached
+    ``ccswap agents`` reading, in its order. A file read only, like the rest."""
+    document = read_json_dict(backup_root / "agents.json")
+    at = _num(document.get("generatedAt"))
+    if at is None or time.time() - at > AGENTS_MAX_AGE_S:
+        return []
+    found = []
+    try:
+        for provider in document["providers"]:
+            for account in provider["accounts"]:
+                for window in account["windows"]:
+                    reset = _epoch(window.get("resetsAt"))
+                    pct = _num(window.get("pct"))
+                    if not window.get("warn") or pct is None or (reset and reset <= time.time()):
+                        continue
+                    label = (
+                        str(window["label"]).replace(" Models", "").replace(" models", "")
+                        .replace(" and ", "/").replace(" · ", " ").replace("weekly", "7d")
+                    )
+                    found.append((str(provider["id"]), label, pct))
+    except (KeyError, TypeError, AttributeError):
+        return []
+    return found
+
+
+def _warning_forms(warnings: list[tuple[str, str, float]], p: _Palette) -> list[str]:
+    """The first warning, longest form first: a narrow line takes the shorter."""
+    if not warnings:
+        return []
+    provider, window, pct = warnings[0]
+    more = f" +{len(warnings) - 1}" if len(warnings) > 1 else ""
+    color = p.severity(pct)
+    return [
+        _c(color, f"! {provider} {window} {pct:.0f}%{more}"),
+        _c(color, f"! {provider} {pct:.0f}%{more}"),
+    ]
+
+
 def render(
     data: dict, p: _Palette = DARK, backup_root: Path | None = None, mask: bool = False,
-    mode: QuotaDisplay = QuotaDisplay(),
+    mode: QuotaDisplay = QuotaDisplay(), agents: bool = True,
 ) -> str:
     """The full statusline text for one stdin snapshot."""
     sep = f" {_c(p.muted, '│')} "
@@ -362,15 +411,23 @@ def render(
     keep = [_c(p.accent, model), _c(p.severity(ctx_pct), f"✍️ {ctx_pct}%"), where]
     lines = [_fit(sep, keep, extra, limit)]
 
-    active, best = _accounts(backup_root or paths.get_backup_root(), mask, _session_login())
+    root = backup_root or paths.get_backup_root()
+    active, best = _accounts(root, mask, _session_login())
     keep = [_c(p.accent, f"#{active.num}") + " " + _c(p.fg, active.label)] if active else []
     extra = []
     if best and (pct := _worst_pct(best.usage or {})) is not None:
         extra.append(
             _c(p.muted, "next: ") + _c(p.fg, f"#{best.num}") + " " + _c(p.severity(pct), mode.label(pct))
         )
-    if line := _fit(sep, keep, extra, limit):
-        lines.append(line)
+    line = _fit(sep, keep, extra, limit)
+    # An agent warning joins the account line, or takes its own when too narrow.
+    forms = _warning_forms(_agent_warnings(root), p) if agents else []
+    joined = [sep.join(part for part in (line, form) if part) for form in forms]
+    fits = next((text for text in joined if limit is None or _width(text) <= limit), None)
+    if fits:
+        lines.append(fits)
+    else:
+        lines += [text for text in (line, forms[-1] if forms else "") if text]
 
     # Rate windows: Claude Code's own numbers first, the cached ones per missing window.
     cached = (active.usage if active else None) or {}
@@ -512,8 +569,10 @@ def main() -> int:
             raise ValueError("stdin is not a JSON object")
         data = parsed
         ui = load_ui_settings(paths.get_backup_root())
+        agents = load_claude_settings(paths.get_backup_root()).statusline_agents
         # `auto` can't probe the terminal from a pipe: default to dark.
-        text = render(data, LIGHT if ui.theme == "light" else DARK, mask=ui.mask, mode=ui.effective_quota_display)
+        text = render(data, LIGHT if ui.theme == "light" else DARK, mask=ui.mask,
+                      mode=ui.effective_quota_display, agents=agents)
     except Exception:
         model = (data.get("model") or {}) if isinstance(data, dict) else {}
         name = model.get("display_name") if isinstance(model, dict) else None

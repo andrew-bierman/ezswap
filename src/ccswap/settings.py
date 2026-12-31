@@ -190,6 +190,10 @@ class ClaudeIntegrationSettings:
     # Stored here, and mirrored into Claude Code's env by
     # ``claude_integration.apply_disable_account_dialog``.
     disable_account_dialog: bool = False
+    # Agent quota warnings (``ccswap agents``) on the statusline's account line.
+    statusline_agents: bool = True
+    # The mod's warning rows above the prompt. Off: the statusline says it.
+    band: bool = False
 
 
 @dataclass(frozen=True)
@@ -721,6 +725,14 @@ SETTING_SPECS: dict[str, SettingSpec] = {
         SettingSpec(
             "menubar", "titleScoped", "title_scoped", "bool",
             help="Also show per-model limits (e.g. Fable) in the menu bar title",
+        ),
+        SettingSpec(
+            "claude", "statuslineAgents", "statusline_agents", "bool",
+            help="Show agy, Grok, MiniMax and other quota warnings on the ccswap statusline",
+        ),
+        SettingSpec(
+            "claude", "band", "band", "bool",
+            help="Let the Claude Code mod draw quota warnings above the prompt",
         ),
         SettingSpec(
             "claude", "disableAccountDialog", "disable_account_dialog", "bool",
@@ -1528,9 +1540,17 @@ def load_credential_settings(backup_root: Path) -> CredentialSettings:
 def load_claude_settings(backup_root: Path) -> ClaudeIntegrationSettings:
     """Load the stored part of the claude section; a non-bool value → default."""
     section = _read_raw(settings_path(backup_root)).get("claude")
-    value = section.get("disableAccountDialog") if isinstance(section, dict) else None
+    section = section if isinstance(section, dict) else {}
+    default = ClaudeIntegrationSettings()
+
+    def flag(key: str, fallback: bool) -> bool:
+        value = section.get(key)
+        return value if isinstance(value, bool) else fallback
+
     return ClaudeIntegrationSettings(
-        disable_account_dialog=value if isinstance(value, bool) else False
+        disable_account_dialog=flag("disableAccountDialog", default.disable_account_dialog),
+        statusline_agents=flag("statuslineAgents", default.statusline_agents),
+        band=flag("band", default.band),
     )
 
 

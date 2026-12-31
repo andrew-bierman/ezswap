@@ -27,6 +27,8 @@ export type CcswapAccount = {
 export type CcswapSnapshot = {
   quotaDisplay?: QuotaDirection | 'both' | 'none'
   quotaLabels?: QuotaLabels
+  /** ccswap's `claude.band`: draw warning rows above the prompt. */
+  band?: boolean
   // Snapshots stored by the previous mod version used this boolean.
   showRemaining?: boolean
   active: number | null
@@ -60,6 +62,8 @@ export type CcswapSettingsView = {
   windows: string
   statusline: boolean
   mod: boolean
+  band: boolean
+  statuslineAgents: boolean
   error: string | null
 }
 
