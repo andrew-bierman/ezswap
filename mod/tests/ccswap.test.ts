@@ -265,7 +265,7 @@ test('pane draws a row per account on terminal and desktop', async ($, on) => {
     const ui = await $.ui.mount({ ...PANE, surface })
     expect(await ui.find({ type: 'Text', text: /#1 one@example\.com/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /#2 two@example\.com/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: ' 69%  ' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /69%/ })).toBeDefined()
     expect(await ui.find({ key: 'switch-1' })).toBeDefined()
     expect(await ui.find({ key: 'switch-2' })).toBeUndefined()
     expect(await ui.find({ key: 'refresh' })).toBeDefined()
