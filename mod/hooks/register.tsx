@@ -289,11 +289,12 @@ let applied = 0
 
 async function poll($: $): Promise<CcswapSnapshot> {
   const gen = ++issued
-  const [list, gates, display, labels] = await Promise.all([
+  const [list, gates, display, labels, band] = await Promise.all([
     ccswap($, ['list', '--provider', 'claude', '--json']),
     loadGates($),
     readConfig($, 'ui.quotaDisplay'),
     readConfig($, 'ui.quotaLabels'),
+    readConfig($, 'claude.band'),
     loadMask($),
   ])
   const threshold = gates.threshold
@@ -311,6 +312,7 @@ async function poll($: $): Promise<CcswapSnapshot> {
     snap = list.ok
       ? toSnapshot(list.data, gates, quotaPreferences(display?.value, labels?.value))
       : { active: p?.active ?? null, threshold, gates, accounts: [], error: list.error }
+    snap = { ...snap, band: band?.value === true }
     return snap
   })
   const was = prev as CcswapSnapshot | null
@@ -394,6 +396,8 @@ async function loadSettings($: $): Promise<void> {
     windows: String(value('autoswitch.windows') ?? 'both'),
     statusline: value('claude.statusline') === true,
     mod: value('claude.mod') === true,
+    band: value('claude.band') === true,
+    statuslineAgents: value('claude.statuslineAgents') !== false,
     error: ran.ok ? null : ran.error,
   }
   await update($, settingsView, () => view)
@@ -435,7 +439,7 @@ async function setSetting($: $, key: string, value: string | null): Promise<void
   if (!out.ok) $.ui.toast(`ccswap: ${out.error}`)
   else if (out.exitCode !== 0) $.ui.toast(`ccswap: ${(out.stderr.trim() || out.stdout.trim()).split('\n')[0]}`)
   await loadSettings($)
-  if (key.startsWith('autoswitch.') || key === 'ui.quotaDisplay' || key === 'ui.quotaLabels') await poll($).catch(() => undefined)
+  if (key.startsWith('autoswitch.') || key === 'claude.band' || key === 'ui.quotaDisplay' || key === 'ui.quotaLabels') await poll($).catch(() => undefined)
 }
 
 async function readTone($: $): Promise<CcswapTone> {
@@ -727,6 +731,12 @@ export const register: Register = on => {
         row('statusline', 'l', 'Claude statusline', view.statusline ? 'on' : 'off', () =>
           setSetting($, 'claude.statusline', view.statusline ? 'off' : 'on'),
         ),
+        row('statuslineAgents', 'n', 'Agent warnings in statusline', view.statuslineAgents ? 'on' : 'off', () =>
+          setSetting($, 'claude.statuslineAgents', view.statuslineAgents ? 'off' : 'on'),
+        ),
+        row('band', 'b', 'Warnings above prompt', view.band ? 'on' : 'off', () =>
+          setSetting($, 'claude.band', view.band ? 'off' : 'on'),
+        ),
         <Box key="setting-row-mod" flexDirection="row" columnGap={2}>
           <Text color={c.fg}>Claude Code mod</Text>
           <Text color={c.accent}>{view.mod ? 'on' : 'off'}</Text>
@@ -769,6 +779,9 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, beneath) => {
+    // Off by default: `ccswap statusline` carries these under the prompt.
+    if (!(await read($, snapshot))?.band) return beneath(e)
+
     // The agents warning row draws above the engine's band, under ccswap's own.
     const next = async (event: typeof e) =>
       agentsBand($, $.ui.resolve(event), PALETTES[await read($, tone)], event.props.hasSurvey, await beneath(event))
