@@ -15,7 +15,8 @@ import type {
   CcswapWindow,
   QuotaDisplay,
 } from '../types'
-import { agentsBand, openAgents, registerAgents, startAgents } from './agents'
+import { agentRows, agentsBand, drawRows, openAgents, pollAgents, readAgents, startAgents } from './agents'
+import type { Row } from './agents'
 
 type $ = EngineInterface
 
@@ -31,7 +32,7 @@ const USAGE = [
   '  next        rotate to the next account that is not at its limit',
   '  <n|email>   switch to that account',
   '  pane        open the accounts pane',
-  '  agents      open the pane for agy, Pi, opencode and MiniMax quota',
+  '  agents      same pane, with agy, Grok, MiniMax, Pi and opencode quota',
   '  refresh     re-read usage now',
 ].join('\n')
 
@@ -51,7 +52,7 @@ const PALETTES = {
 
 // Letters, so the digits stay free to switch to that slot on the open tab.
 const TABS: { id: CcswapTab; label: string; hotkey: string }[] = [
-  { id: 'claude', label: 'Claude', hotkey: 'c' },
+  { id: 'claude', label: 'Accounts', hotkey: 'a' },
   { id: 'codex', label: 'Codex', hotkey: 'x' },
   { id: 'history', label: 'History', hotkey: 'h' },
   { id: 'settings', label: 'Settings', hotkey: 's' },
@@ -546,7 +547,6 @@ function severity(pct: number, threshold: number): 'ok' | 'warn' | 'crit' {
 }
 
 export const register: Register = on => {
-  registerAgents(on)
   on('session.start', async ($, e, next) => {
     // $.state outlives a reload, switchInFlight does not: clear a flag a reload left set.
     await update($, switching, () => false).catch(() => undefined)
@@ -575,7 +575,7 @@ export const register: Register = on => {
     }
     if (arg === 'agents') {
       await openAgents($)
-      return { text: 'agents pane opened.' }
+      return { text: 'pane opened.' }
     }
     if (arg === 'pane') {
       void loadTab($, await read($, tab)).catch(() => undefined)
@@ -596,7 +596,7 @@ export const register: Register = on => {
     const open = await read($, tab)
 
     const tabBar = (
-      <Box flexDirection="row" columnGap={3}>
+      <Box flexDirection="row" columnGap={e.props.bodyColumns < 56 ? 1 : 3}>
         {TABS.map(t => (
           <Button
             key={`tab-${t.id}`}
@@ -613,7 +613,10 @@ export const register: Register = on => {
       </Box>
     )
     const refresh = (
-      <Button key="refresh" label="Refresh" hotkey="r" plain onPress={() => loadTab($, open).catch(() => undefined)} />
+      <Button key="refresh" label="Refresh" hotkey="r" plain onPress={async () => {
+        await loadTab($, open).catch(() => undefined)
+        if (open === 'claude') await pollAgents($, ['--refresh']).catch(() => undefined)
+      }} />
     )
     const page = (...body: JSX.Element[]) => (
       <Box flexDirection="column">
@@ -734,47 +737,41 @@ export const register: Register = on => {
     }
 
     const snap = await read($, snapshot)
-    if (snap === null || snap.error) {
-      return page(<Text color={snap?.error ? c.crit : c.muted}>{snap?.error ?? 'Reading ccswap…'}</Text>)
+    const others = await readAgents($)
+    const mode: QuotaDisplay = snap ? snapshotMode(snap) : { direction: 'used', labels: 'none' }
+    const claude: Row[] = (snap && !snap.error ? snap.accounts : []).map(a => ({
+      key: `claude-${a.number}`,
+      dot: a.active ? '●' : '○',
+      active: a.active,
+      name: `#${a.number} ${a.email}`,
+      cells: [{ label: '5h', pct: a.fiveHour?.pct ?? null }, { label: '7d', pct: a.sevenDay?.pct ?? null }],
+      ...(a.status === 'ok' ? {} : { note: { text: a.status, color: c.warn } }),
+      warns: [],
+      // "2: Switch to #2"
+      ...(!a.active && !busy
+        ? { button: { element: switchButton(a.number, 'claude'), width: `Switch to #${a.number}`.length + (slotKey(a.number) ? 3 : 0) } }
+        : {}),
+    }))
+    const look = {
+      c,
+      columns: e.props.bodyColumns,
+      quota: (used: number) => quotaLabel(used, mode, 3),
+      level: (used: number) => displayPct(used, mode),
+      tint: (used: number) => c[severity(used, snap?.threshold ?? 90)],
     }
-    const bar = (w: CcswapWindow | null, label: string) => {
-      const mode = snapshotMode(snap)
-      if (w === null) return <Text color={c.muted}>{label} -   </Text>
-      const filled = Math.max(0, Math.min(10, Math.round(displayPct(w.pct, mode) / 10)))
-      return (
-        <Text>
-          <Text color={c.muted}>{label} </Text>
-          <Text color={c[severity(w.pct, snap.threshold)]}>{'━'.repeat(filled)}</Text>
-          <Text color={c.track}>{'─'.repeat(10 - filled)}</Text>
-          <Text color={c.fg}> {quotaLabel(w.pct, mode, 3)}  </Text>
-        </Text>
-      )
-    }
-    const width = Math.max(...snap.accounts.map(a => a.email.length))
+    const rows = drawRows($.ui.resolve(e), look, [...claude, ...(others ? agentRows(others, c, await $.clock.now()) : [])])
     return page(
-      ...snap.accounts.map(a => (
-        <Box key={`row-${a.number}`} flexDirection="row">
-          <Text color={a.active ? c.accent : c.muted}>{a.active ? '● ' : '○ '}</Text>
-          <Text color={a.active ? c.accent : c.fg} bold={a.active}>
-            #{a.number} {a.email.padEnd(width)}{'  '}
-          </Text>
-          {a.status === 'ok' ? (
-            <Text>
-              {bar(a.fiveHour, '5h')}
-              {bar(a.sevenDay, '7d')}
-            </Text>
-          ) : (
-            <Text color={c.warn}>{a.status}  </Text>
-          )}
-          {!a.active && !busy && switchButton(a.number, 'claude')}
-        </Box>
-      )),
+      ...(snap === null || snap.error ? [<Text color={snap?.error ? c.crit : c.muted}>{snap?.error ?? 'Reading ccswap…'}</Text>] : []),
+      ...rows,
+      ...(others === null ? [<Text color={c.muted}>Reading other agents…</Text>] : []),
+      ...(others?.error ? [<Text color={c.crit}>{others.error}</Text>] : []),
     )
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, beneath) => {
     // The agents warning row draws above the engine's band, under ccswap's own.
-    const next = async (event: typeof e) => agentsBand($, $.ui.resolve(event), event.props.hasSurvey, await beneath(event))
+    const next = async (event: typeof e) =>
+      agentsBand($, $.ui.resolve(event), PALETTES[await read($, tone)], event.props.hasSurvey, await beneath(event))
     if (e.props.hasSurvey) return next(e)
     const snap = await read($, snapshot)
     const active = snap?.accounts.find(a => a.active)
