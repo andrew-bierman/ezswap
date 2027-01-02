@@ -124,6 +124,21 @@ def test_leaves_home_once_it_hits_a_gate(temp_home):
     assert h.active_number() == 2
 
 
+def test_unsetting_home_allows_going_back_to_the_account_it_left(temp_home):
+    h = _harness(temp_home, strategy="consume-first")
+    usage = {
+        "1": _usage7(10, 20, _R_LATER),
+        "2": _usage7(10, 10, _R_SOON),
+    }
+    assert h.tick_with_usage(usage) is TickOutcome.SWITCHED
+    assert h.active_number() == 1
+    assert _switch(h).trigger == "home"
+
+    h.engine.settings = replace(h.engine.settings, home_account=None)
+    assert h.tick_with_usage(usage) is TickOutcome.SWITCHED
+    assert h.active_number() == 2
+
+
 def test_email_resolution_ignores_case(temp_home):
     h = _harness(temp_home)
     assert h.switcher.resolve_account("A@Example.COM")[0] == "1"

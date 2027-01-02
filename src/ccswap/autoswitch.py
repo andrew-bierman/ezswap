@@ -3123,6 +3123,11 @@ class AutoSwitchEngine:
         # `num == no_return` while iterating that same list, so naming an
         # account that is not in it bars nothing. The check was a no-op and
         # nothing killed it under mutation.
+        # A return home was a preference, not a verdict on the account left, so
+        # there is nothing to protect once the preference stops holding (home
+        # unset, or a drain outranking it).
+        if state.get("leftTrigger") == "home":
+            return None
         barred = str(came_from)
         if not recovered:
             return barred        # the ratio below burns true on its own; see above
